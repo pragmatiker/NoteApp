@@ -183,7 +183,7 @@
         <div class="colors" role="group" aria-label="Color">
           {#each ['', ...colors] as color (color)}
             <button
-              data-color={color || undefined}
+              data-color={color}
               aria-label={color || 'No color'}
               title={color || 'No color'}
               aria-pressed={note.color === color}
@@ -282,7 +282,7 @@
     width: 32px;
     height: 32px;
     color: var(--ink);
-    background: var(--swatch, var(--plain));
+    background: var(--swatch);
     border: 1px solid var(--soft);
     border-radius: 50%;
   }

@@ -22,6 +22,9 @@
   --line: light-dark(#0000001f, #ffffff1f);
   --soft: light-dark(#4b5753, #b9c4c0);
 }
+[data-color=''] {
+  --swatch: var(--plain);
+}
 [data-color='red'] {
   --swatch: light-dark(#ffcfc9, #6b2a26);
 }
