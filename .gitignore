@@ -1,0 +1,8 @@
+node_modules/
+server/web/dist/*
+!server/web/dist/.gitkeep
+/server/noteapp
+*.db
+*.db-shm
+*.db-wal
+.env

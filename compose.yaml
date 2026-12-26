@@ -1,0 +1,14 @@
+services:
+  notes:
+    build: .
+    restart: unless-stopped
+    environment:
+      NOTEAPP_PASSWORD: ${NOTEAPP_PASSWORD:?set it in .env}
+    volumes:
+      - notes:/data
+    ports:
+      # Only this machine can connect. Your reverse proxy adds HTTPS.
+      - 127.0.0.1:8080:8080
+
+volumes:
+  notes:
