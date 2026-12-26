@@ -140,6 +140,19 @@ test('a note written offline reaches the other device later', async () => {
   await expectBoth([{ title: 'Trip', body: 'pack', items: [] }]);
 });
 
+test('a proxy that asks for a login signs out and loses nothing', async () => {
+  const answers = [
+    new Response(null, { status: 302, headers: { Location: 'https://auth.example.com' } }),
+    new Response('login', { status: 401 }),
+    new Response('<html>login</html>', { headers: { 'Content-Type': 'text/html' } }),
+  ];
+  const store = new Store(crypto.randomUUID(), { fetch: async () => answers.shift()! });
+  await store.create(newNote({ title: 'Trip' }));
+  while (answers.length) expect(await store.sync()).toBe('signed-out');
+  expect(await store.pendingCount()).toBe(1);
+  store.close();
+});
+
 test('ticks and new items from both devices are combined', async () => {
   const { note, items } = await sharedNote({ kind: 'list' }, ['milk', 'eggs']);
   await phone.store.update(items[0].id, { checked: true });
@@ -226,6 +239,15 @@ test('a note deleted before it was ever sent leaves nothing behind', async () =>
   await phone.store.remove(note.id);
   await settle();
   expect(await phone.store.pendingCount()).toBe(0);
+});
+
+test('closing a note right after typing keeps it, and an empty one goes', async () => {
+  const [typed, empty] = [newNote(), newNote()];
+  await phone.store.create(typed);
+  await phone.store.create(empty);
+  void phone.store.update(typed.id, { body: 'x' });
+  await Promise.all([phone.store.discardIfEmpty(typed.id), phone.store.discardIfEmpty(empty.id)]);
+  expect(await phone.view()).toEqual([{ title: '', body: 'x', items: [] }]);
 });
 
 test('converting to a list and back keeps the lines', async () => {

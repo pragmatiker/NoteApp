@@ -10,6 +10,8 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'sw.ts',
       injectRegister: false,
+      // A forward auth proxy refuses the manifest without the login cookie.
+      useCredentials: true,
       injectManifest: { globPatterns: ['**/*.{js,css,html,svg,png}'] },
       manifest: {
         id: '/',

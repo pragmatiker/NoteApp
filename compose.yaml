@@ -3,7 +3,9 @@ services:
     build: .
     restart: unless-stopped
     environment:
-      NOTEAPP_PASSWORD: ${NOTEAPP_PASSWORD:?set it in .env}
+      NOTEAPP_PASSWORD: ${NOTEAPP_PASSWORD:-}
+      NOTEAPP_PROXY_USER: ${NOTEAPP_PROXY_USER:-}
+      NOTEAPP_PROXY_HEADER: ${NOTEAPP_PROXY_HEADER:-}
     volumes:
       - notes:/data
     ports:

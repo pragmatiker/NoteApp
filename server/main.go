@@ -49,8 +49,12 @@ func run(args []string) error {
 	}
 
 	password := os.Getenv("NOTEAPP_PASSWORD")
-	if len(password) < 10 || len(password) > 72 {
-		return errors.New("NOTEAPP_PASSWORD must be set and between 10 and 72 bytes long")
+	auth := ProxyAuth{User: os.Getenv("NOTEAPP_PROXY_USER"), Header: env("NOTEAPP_PROXY_HEADER", "Remote-User")}
+	if (password == "") == (auth.User == "") {
+		return errors.New("set either NOTEAPP_PASSWORD or NOTEAPP_PROXY_USER, and not both")
+	}
+	if password != "" && (len(password) < 10 || len(password) > 72) {
+		return errors.New("NOTEAPP_PASSWORD must be between 10 and 72 bytes long")
 	}
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		return err
@@ -60,8 +64,12 @@ func run(args []string) error {
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer store.Close()
-	if err := store.SetPassword(password); err != nil {
-		return err
+	if password != "" {
+		if err := store.SetPassword(password); err != nil {
+			return err
+		}
+	} else {
+		log.Printf("no password: trusting the %s header for user %q, so only your proxy may reach this port", auth.Header, auth.User)
 	}
 
 	dist, err := fs.Sub(web.Dist, "dist")
@@ -73,7 +81,7 @@ func run(args []string) error {
 
 	srv := &http.Server{
 		Addr:              env("NOTEAPP_LISTEN", ":8080"),
-		Handler:           NewServer(ctx, store, dist),
+		Handler:           NewServer(ctx, store, auth, dist),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       time.Minute,
 		IdleTimeout:       2 * time.Minute,
