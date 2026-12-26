@@ -20,20 +20,44 @@ const (
 	maxSyncBody = 32 << 20
 )
 
+// ProxyAuth leaves sign-in to a reverse proxy with forward auth, which names
+// the signed-in user in a header. An empty User means password sign-in.
+type ProxyAuth struct {
+	User   string // the only user who may open the notes
+	Header string
+}
+
+func (a ProxyAuth) enabled() bool { return a.User != "" }
+
+// userOf returns the user the proxy named. More than one value means that a
+// header sent by the client got through, so none of them can be trusted.
+func (a ProxyAuth) userOf(r *http.Request) string {
+	if values := r.Header.Values(a.Header); len(values) == 1 {
+		return values[0]
+	}
+	return ""
+}
+
 type server struct {
 	ctx   context.Context // ends when the server shuts down
 	store *Store
+	auth  ProxyAuth
 	login loginLimiter
 
 	mu        sync.Mutex
 	listeners map[chan struct{}]struct{}
 }
 
-func NewServer(ctx context.Context, store *Store, dist fs.FS) http.Handler {
-	s := &server{ctx: ctx, store: store, listeners: map[chan struct{}]struct{}{}}
+func NewServer(ctx context.Context, store *Store, auth ProxyAuth, dist fs.FS) http.Handler {
+	s := &server{ctx: ctx, store: store, auth: auth, listeners: map[chan struct{}]struct{}{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	mux.HandleFunc("POST /api/login", s.handleLogin)
+	mux.HandleFunc("GET /api/session", s.handleSession)
+	if auth.enabled() {
+		mux.HandleFunc("GET /api/signin", s.handleProxySignIn)
+	} else {
+		mux.HandleFunc("POST /api/login", s.handleLogin)
+	}
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
 	mux.HandleFunc("POST /api/sync", s.signedIn(s.handleSync))
 	mux.HandleFunc("GET /api/events", s.signedIn(s.handleEvents))
@@ -127,6 +151,36 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleSession tells the app how to sign in and whether it already is.
+func (s *server) handleSession(w http.ResponseWriter, r *http.Request) {
+	session := struct {
+		Mode     string `json:"mode"`
+		SignedIn bool   `json:"signedIn"`
+		User     string `json:"user,omitempty"`
+	}{Mode: "password"}
+	if s.auth.enabled() {
+		session.Mode = "proxy"
+		session.User = s.auth.userOf(r)
+	}
+	ok, err := s.authenticate(w, r)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	session.SignedIn = ok
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(session)
+}
+
+// handleProxySignIn is a page load that always goes through the proxy, which
+// shows its login page first if needed. The app's own pages come from the
+// device and never reach the proxy.
+func (s *server) handleProxySignIn(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, "/?signed-in", http.StatusSeeOther)
+}
+
 func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(cookieName); err == nil {
 		if err := s.store.DeleteSession(c.Value); err != nil {
@@ -138,14 +192,24 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *server) authenticate(w http.ResponseWriter, r *http.Request) (bool, error) {
+	if s.auth.enabled() {
+		return s.auth.userOf(r) == s.auth.User, nil
+	}
+	c, err := r.Cookie(cookieName)
+	if err != nil {
+		return false, nil
+	}
+	ok, renewed, err := s.store.ExtendSession(c.Value)
+	if renewed && err == nil {
+		setCookie(w, r, c.Value, int(sessionLifetime.Seconds()))
+	}
+	return ok, err
+}
+
 func (s *server) signedIn(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(cookieName)
-		if err != nil {
-			http.Error(w, "not signed in", http.StatusUnauthorized)
-			return
-		}
-		ok, renewed, err := s.store.ExtendSession(c.Value)
+		ok, err := s.authenticate(w, r)
 		if err != nil {
 			serverError(w, err)
 			return
@@ -153,9 +217,6 @@ func (s *server) signedIn(next http.HandlerFunc) http.HandlerFunc {
 		if !ok {
 			http.Error(w, "not signed in", http.StatusUnauthorized)
 			return
-		}
-		if renewed {
-			setCookie(w, r, c.Value, int(sessionLifetime.Seconds()))
 		}
 		next(w, r)
 	}

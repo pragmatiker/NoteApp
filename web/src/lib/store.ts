@@ -129,14 +129,24 @@ export class Store {
   }
 
   async setSignedIn() {
-    await (await this.#open()).put('meta', true, 'signedIn');
+    const tx = (await this.#open()).transaction('meta', 'readwrite');
+    void tx.store.put(true, 'signedIn');
+    void tx.store.delete('signedOut');
+    await tx.done;
   }
 
+  /** True after signing out here, so the app waits to be asked back in. */
+  async signedOut(): Promise<boolean> {
+    return !!(await (await this.#open()).get('meta', 'signedOut'));
+  }
+
+  /** Signs out: removes everything from this device. */
   async clear() {
     await this.#exclusive(async () => {
       const tx = (await this.#open()).transaction(['records', 'meta'], 'readwrite');
       void tx.objectStore('records').clear();
       void tx.objectStore('meta').clear();
+      void tx.objectStore('meta').put(true, 'signedOut');
       await tx.done;
     });
   }
@@ -179,6 +189,21 @@ export class Store {
     return this.#write(async (tx, put) => {
       const record = await tx.objectStore('records').get(id);
       if (record) put({ ...record, deleted: true, pending: 1 });
+    });
+  }
+
+  /**
+   * Removes a note without any text. Checked here and not in the page, because
+   * the last letters typed may still be on their way to the database.
+   */
+  discardIfEmpty(id: string) {
+    return this.#write(async (tx, put) => {
+      const records = tx.objectStore('records');
+      const note = await records.get(id);
+      if (!note || note.deleted) return;
+      const items = (await records.index('noteId').getAll(id)).filter((i) => !i.deleted);
+      const texts = [note.values.title, note.values.body, ...items.map((i) => i.values.text)];
+      if (!texts.some((t) => String(t ?? '').trim())) put({ ...note, deleted: true, pending: 1 });
     });
   }
 
@@ -249,11 +274,13 @@ export class Store {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ device, epoch, since, changes }),
         signal: AbortSignal.timeout(60_000),
+        redirect: 'manual',
       });
-      if (res.status === 401) return 'signed-out';
+      if (isLoginPage(res)) return 'signed-out';
       // A proxy answers with these when the server behind it is down.
       if ([502, 503, 504].includes(res.status)) return 'offline';
       if (!res.ok) return 'error';
+      if (!isJSON(res)) return 'signed-out';
       reply = await res.json();
     } catch {
       return 'offline';
@@ -301,6 +328,11 @@ export class Store {
     return reply.reset || (await this.pendingCount()) > 0 ? 'more' : 'synced';
   }
 }
+
+/** A forward auth proxy answers for the server when its own login has expired. */
+export const isLoginPage = (res: Response) => res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400) || [401, 403].includes(res.status);
+
+export const isJSON = (res: Response) => !!res.headers.get('Content-Type')?.startsWith('application/json');
 
 const rank = (type: RecordType) => (type === 'note' ? 0 : 1);
 

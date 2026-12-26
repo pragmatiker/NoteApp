@@ -62,6 +62,11 @@
     flushSync(() => app.addNote(kind));
   }
 
+  function openAccount() {
+    void app.checkSession();
+    account?.showModal();
+  }
+
   async function signOut() {
     signOutProblem = '';
     if (!(await app.signOut())) signOutProblem = 'You can only sign out while your server can be reached.';
@@ -81,14 +86,14 @@
 {/snippet}
 
 {#if app.ready && !app.signedIn}
-  <main class="login"><Login /></main>
+  <main class="login"><Login heading="Notes" /></main>
 {:else if app.ready}
   <header>
     <label class="search">
       <Icon name="search" size={20} />
       <input type="search" placeholder="Search" aria-label="Search notes" bind:value={app.query} />
     </label>
-    <button class="status" onclick={() => account?.showModal()}>
+    <button class="status" onclick={openAccount}>
       <Icon name={status.icon} /><span>{status.text}</span>
     </button>
   </header>
@@ -141,6 +146,7 @@
     {/if}
     <p>
       Signing out removes the notes from this device.
+      {#if app.mode === 'proxy'}It does not end the session with your login provider.{/if}
       {#if app.pending}<strong>{waiting}. Signing out now loses {app.pending === 1 ? 'it' : 'them'}.</strong>{/if}
     </p>
     {#if signOutProblem}<p role="alert" class="problem">{signOutProblem}</p>{/if}
@@ -283,6 +289,10 @@
   .account h2 {
     margin-bottom: 8px;
     font-size: 1.15rem;
+  }
+  .account :global(form) {
+    width: 100%;
+    padding: 0 0 18px;
   }
   .account p {
     margin-bottom: 12px;

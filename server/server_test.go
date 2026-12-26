@@ -181,7 +181,7 @@ func TestSignIn(t *testing.T) {
 	if err := s.SetPassword("correct horse"); err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(NewServer(t.Context(), s, fstest.MapFS{"index.html": {Data: []byte("app")}}))
+	ts := httptest.NewServer(NewServer(t.Context(), s, ProxyAuth{}, fstest.MapFS{"index.html": {Data: []byte("app")}}))
 	defer ts.Close()
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar}
@@ -212,6 +212,49 @@ func TestSignIn(t *testing.T) {
 	step("/api/login", `{"password":"another password"}`, 204)
 	step("/api/logout", ``, 204)
 	step("/api/sync", empty, 401)
+}
+
+func TestProxySignIn(t *testing.T) {
+	auth := ProxyAuth{User: "tim", Header: "Remote-User"}
+	h := NewServer(t.Context(), newStore(t), auth, fstest.MapFS{"index.html": {Data: []byte("app")}})
+	status := func(path string, users ...string) int {
+		r := httptest.NewRequest("POST", path, strings.NewReader(`{"device":"device-phone"}`))
+		for _, u := range users {
+			r.Header.Add("Remote-User", u)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	for _, c := range []struct {
+		name  string
+		users []string
+		want  int
+	}{
+		{"right user", []string{"tim"}, 200},
+		{"no header", nil, 401},
+		{"empty header", []string{""}, 401},
+		{"another user", []string{"eve"}, 401},
+		{"header sent twice", []string{"tim", "eve"}, 401},
+	} {
+		if got := status("/api/sync", c.users...); got != c.want {
+			t.Errorf("%s: status %d, want %d", c.name, got, c.want)
+		}
+	}
+	if got := status("/api/login"); got == 204 || got == 401 {
+		t.Errorf("password sign-in still answers: %d", got)
+	}
+}
+
+func TestProxyHeaderIsIgnoredWithPassword(t *testing.T) {
+	h := NewServer(t.Context(), newStore(t), ProxyAuth{Header: "Remote-User"}, fstest.MapFS{})
+	r := httptest.NewRequest("POST", "/api/sync", strings.NewReader(`{"device":"device-phone"}`))
+	r.Header.Set("Remote-User", "tim")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 401 {
+		t.Errorf("status %d, want 401", w.Code)
+	}
 }
 
 func TestLoginLimiter(t *testing.T) {

@@ -12,7 +12,9 @@ const appPage = createHandlerBoundToURL('/index.html');
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (event.request.mode === 'navigate' && !url.pathname.startsWith('/api/')) {
+  // Only the app's one page. A login provider can have its own pages on this
+  // host, such as /outpost.goauthentik.io/ or /oauth2/.
+  if (event.request.mode === 'navigate' && url.pathname === '/') {
     event.respondWith(appPage({ request: event.request, url, event } as never));
   }
 });

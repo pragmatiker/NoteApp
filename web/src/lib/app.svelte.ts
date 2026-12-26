@@ -1,10 +1,13 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { byPosition, newItem, newNote, toItem, toNote, type Item, type ItemFields, type LocalRecord, type Note, type NoteFields, type Value } from './model';
 import { dbName, syncTag } from './names';
-import { Store, type Changes, type SyncResult } from './store';
+import { isJSON, isLoginPage, Store, type Changes, type SyncResult } from './store';
 
 export type View = 'notes' | 'archive' | 'trash';
 export type Status = SyncResult | 'syncing';
+
+/** How this server signs people in, or 'unknown' while it cannot be reached. */
+export type SignInMode = 'password' | 'proxy' | 'unknown';
 
 const views: View[] = ['notes', 'archive', 'trash'];
 const maxRetryDelay = 60_000;
@@ -14,6 +17,9 @@ class App {
   signedIn = $state(false);
   view = $state<View>('notes');
   openId = $state<string | null>(null);
+  mode = $state<SignInMode>('unknown');
+  /** The proxy's user, if that user may not open these notes. */
+  wrongUser = $state('');
   status = $state<Status>('synced');
   pending = $state(0);
   message = $state('');
@@ -76,9 +82,15 @@ class App {
         if (this.pending) void this.sync();
       }
     });
+    const returning = new URLSearchParams(location.search).has('signed-in');
+    if (returning) history.replaceState(null, '', '/');
     try {
       this.signedIn = await this.#store.signedIn();
       this.#apply(new Map((await this.#store.all()).map((r) => [r.id, r])));
+      if (!this.signedIn) {
+        const ok = await this.checkSession();
+        if (ok && (returning || !(await this.#store.signedOut()))) await this.#enter();
+      }
     } catch (err) {
       this.#failed(err);
     }
@@ -161,7 +173,7 @@ class App {
     const before = this.openId;
     this.view = views.find((v) => v === view) ?? 'notes';
     this.openId = id || null;
-    if (before && before !== this.openId) this.#discardEmpty(before);
+    if (before && before !== this.openId) void this.#save(this.#store.discardIfEmpty(before));
   }
 
   open(id: string) {
@@ -182,13 +194,6 @@ class App {
     this.query = '';
     this.#readLocation();
     scrollTo(0, 0);
-  }
-
-  #discardEmpty(id: string) {
-    const note = this.notes.get(id);
-    if (!note || note.title.trim() || note.body.trim()) return;
-    if (this.itemsOf(id).some((i) => i.text.trim())) return;
-    void this.remove(id);
   }
 
   // Sync
@@ -229,6 +234,7 @@ class App {
     }
     this.#running = false;
     this.status = result;
+    if (result === 'signed-out') void this.checkSession();
     if (result === 'synced') this.#retryDelay = 0;
     else if (result !== 'signed-out') {
       this.#retryDelay = Math.min(Math.max(this.#retryDelay * 2, 4000), maxRetryDelay);
@@ -250,6 +256,38 @@ class App {
 
   // Sign-in
 
+  /** Asks the server how to sign in, and whether this device already is. */
+  async checkSession(): Promise<boolean> {
+    this.wrongUser = '';
+    try {
+      const res = await fetch('/api/session', { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+      // The server itself always answers with JSON, so this is the proxy.
+      if (isLoginPage(res) || (res.ok && !isJSON(res))) {
+        this.mode = 'proxy';
+        return false;
+      }
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      const session = (await res.json()) as { mode: 'password' | 'proxy'; signedIn: boolean; user?: string };
+      this.mode = session.mode;
+      if (!session.signedIn) this.wrongUser = session.user ?? '';
+      return session.signedIn;
+    } catch {
+      this.mode = 'unknown';
+      return false;
+    }
+  }
+
+  async #enter() {
+    await this.#store.setSignedIn();
+    this.signedIn = true;
+    this.status = 'syncing';
+    // Asks the browser not to clear the notes when storage runs low.
+    void navigator.storage?.persist?.();
+    this.#events?.close();
+    this.#events = undefined;
+    this.#wake();
+  }
+
   /** Returns a message to show, or nothing on success. */
   async signIn(password: string): Promise<string | undefined> {
     let res: Response;
@@ -265,21 +303,14 @@ class App {
     if (res.status === 401) return 'That password is not right.';
     if (res.status === 429) return 'Too many attempts. Wait a few seconds and try again.';
     if (!res.ok) return `Your server had a problem (${res.status}). Try again in a moment.`;
-    await this.#store.setSignedIn();
-    this.signedIn = true;
-    this.status = 'syncing';
-    // Asks the browser not to clear the notes when storage runs low.
-    void navigator.storage?.persist?.();
-    this.#events?.close();
-    this.#events = undefined;
-    this.#wake();
+    await this.#enter();
   }
 
   /** Removes the notes from this device. Returns false when offline. */
   async signOut(): Promise<boolean> {
     try {
-      const res = await fetch('/api/logout', { method: 'POST' });
-      if (!res.ok) return false;
+      const res = await fetch('/api/logout', { method: 'POST', redirect: 'manual' });
+      if (!res.ok && !isLoginPage(res)) return false;
     } catch {
       return false;
     }
