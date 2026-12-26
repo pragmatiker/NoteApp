@@ -1,7 +1,11 @@
+export const colors = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink'] as const;
+
 export type NoteFields = {
   title: string;
   body: string;
   kind: 'text' | 'list';
+  /** One of `colors`, or empty. A newer app may have sent others. */
+  color: string;
   pinned: boolean;
   archived: boolean;
   trashed: boolean;
@@ -48,6 +52,7 @@ const noteDefaults = (): NoteFields => ({
   title: '',
   body: '',
   kind: 'text',
+  color: '',
   pinned: false,
   archived: false,
   trashed: false,
@@ -83,3 +88,17 @@ export function toRecord(type: RecordType, source: Record<string, Value | undefi
 
 export const byPosition = (a: { pos: number; id: string }, b: { pos: number; id: string }) =>
   a.pos - b.pos || (a.id < b.id ? -1 : 1);
+
+/**
+ * New positions that put `item` at index `at` among `others`. That is one
+ * change, unless its new neighbours are too close together to fit between.
+ */
+export function positionsFor(item: Item, others: Item[], at: number): [Item, number][] {
+  const before = others[at - 1]?.pos;
+  const after = others[at]?.pos;
+  if (before === undefined && after === undefined) return [];
+  if (before === undefined) return [[item, after - 1]];
+  if (after === undefined) return [[item, before + 1]];
+  if (after - before > 1e-6) return [[item, (before + after) / 2]];
+  return others.toSpliced(at, 0, item).map((i, n) => [i, n + 1]);
+}

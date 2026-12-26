@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 )
 
@@ -29,6 +30,11 @@ func isKind(raw json.RawMessage) bool {
 	return s == `"text"` || s == `"list"`
 }
 
+var colorName = regexp.MustCompile(`^"[a-z]{0,20}"$`)
+
+// isColor accepts any name, so that new colors only need a change in the app.
+func isColor(raw json.RawMessage) bool { return colorName.Match(raw) }
+
 var (
 	textField = fieldSpec{valid: isA[string], text: true}
 	boolField = fieldSpec{valid: isA[bool]}
@@ -38,6 +44,7 @@ var (
 		"note": {
 			"title": textField, "body": textField,
 			"kind":   {valid: isKind},
+			"color":  {valid: isColor},
 			"pinned": boolField, "archived": boolField, "trashed": boolField,
 			"created": numField, "edited": numField,
 		},

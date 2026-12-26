@@ -57,8 +57,8 @@ export function mergeRecord(local: LocalRecord | undefined, remote: RemoteRecord
 }
 
 function copyOfNote({ values }: LocalRecord): LocalRecord {
-  const { title, body, pinned } = values as { title?: string; body: string; pinned?: boolean };
-  return toRecord('note', newNote({ title: title ?? '', body, pinned: pinned ?? false }));
+  const { title = '', body, color = '', pinned = false } = values as { title?: string; body: string; color?: string; pinned?: boolean };
+  return toRecord('note', newNote({ title, body, color, pinned }));
 }
 
 function copyOfItem({ values, noteId }: LocalRecord): LocalRecord {

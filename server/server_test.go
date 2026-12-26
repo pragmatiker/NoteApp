@@ -167,6 +167,7 @@ func TestInvalidChangesAreRefused(t *testing.T) {
 		"type":  {ID: noteID, Type: "user"},
 		"field": note(map[string]SentField{"nope": sent("x", 0)}),
 		"value": note(map[string]SentField{"title": sent(3, 0)}),
+		"color": note(map[string]SentField{"color": sent("red; x", 0)}),
 		"null":  note(map[string]SentField{"title": sent(nil, 0)}),
 		"item":  {ID: itemID, Type: "item"},
 	} {
