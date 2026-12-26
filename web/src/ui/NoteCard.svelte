@@ -16,7 +16,7 @@
   const name = $derived(note.title || note.body.slice(0, 60) || items[0]?.text || 'Empty note');
 </script>
 
-<article>
+<article data-color={note.color || undefined}>
   <button class="open" aria-label="Open {name}" onclick={() => app.open(note.id)}></button>
   {#if note.title}<h2>{note.title}</h2>{/if}
   {#if note.body}<p class="body">{note.body}</p>{/if}

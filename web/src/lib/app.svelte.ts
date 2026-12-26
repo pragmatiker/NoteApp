@@ -1,5 +1,5 @@
 import { SvelteMap } from 'svelte/reactivity';
-import { byPosition, newItem, newNote, toItem, toNote, type Item, type ItemFields, type LocalRecord, type Note, type NoteFields, type Value } from './model';
+import { byPosition, positionsFor, newItem, newNote, toItem, toNote, type Item, type ItemFields, type LocalRecord, type Note, type NoteFields, type Value } from './model';
 import { dbName, syncTag } from './names';
 import { isJSON, isLoginPage, Store, type Changes, type SyncResult } from './store';
 
@@ -63,6 +63,8 @@ class App {
   #retry: ReturnType<typeof setTimeout> | undefined;
   #retryDelay = 0;
   #running = false;
+  /** Positions of items whose move is still being saved. */
+  #moving = new Map<string, number>();
   #again = false;
   #messageTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -110,7 +112,10 @@ class App {
 
   #show(record: LocalRecord) {
     if (record.type === 'note') this.notes.set(record.id, toNote(record));
-    else this.items.set(record.id, toItem(record));
+    else {
+      const item = toItem(record);
+      this.items.set(item.id, { ...item, pos: this.#moving.get(item.id) ?? item.pos });
+    }
   }
 
   // Editing. Each method returns once the change is saved on this device.
@@ -144,6 +149,25 @@ class App {
     this.items.set(item.id, item);
     void this.#save(this.#store.addItem(item));
     return item;
+  }
+
+  /** Moves an open item behind another one, or to the top. */
+  moveItem(id: string, afterId: string | null) {
+    const item = this.items.get(id);
+    if (!item) return;
+    const others = this.itemsOf(item.noteId).filter((i) => !i.checked && i.id !== id);
+    const at = afterId ? others.findIndex((i) => i.id === afterId) + 1 : 0;
+    const moves = positionsFor(item, others, at);
+    // Shown at once, and kept until saved, so that quick moves in a row do not
+    // make the list jump back to an earlier order.
+    for (const [moved, pos] of moves) {
+      this.#moving.set(moved.id, pos);
+      this.items.set(moved.id, { ...moved, pos });
+      const done = () => {
+        if (this.#moving.get(moved.id) === pos) this.#moving.delete(moved.id);
+      };
+      void this.#save(this.#store.update(moved.id, { pos }).finally(done));
+    }
   }
 
   update(id: string, values: Record<string, Value>) {

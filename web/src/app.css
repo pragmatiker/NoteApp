@@ -1,7 +1,8 @@
 :root {
   color-scheme: light dark;
   --bg: light-dark(#eef2f1, #101513);
-  --card: light-dark(#ffffff, #1a211e);
+  --plain: light-dark(#ffffff, #1a211e);
+  --card: var(--plain);
   --line: light-dark(#d3dcd9, #2f3a36);
   --ink: light-dark(#16211d, #e4ebe8);
   --soft: light-dark(#5a6964, #98a7a1);
@@ -13,6 +14,37 @@
   color: var(--ink);
   background: var(--bg);
   -webkit-text-size-adjust: 100%;
+}
+
+/* A colored note changes the surface it sits on. */
+[data-color] {
+  --card: var(--swatch);
+  --line: light-dark(#0000001f, #ffffff1f);
+  --soft: light-dark(#4b5753, #b9c4c0);
+}
+[data-color='red'] {
+  --swatch: light-dark(#ffcfc9, #6b2a26);
+}
+[data-color='orange'] {
+  --swatch: light-dark(#ffd9b0, #663b12);
+}
+[data-color='yellow'] {
+  --swatch: light-dark(#fff0a3, #574a10);
+}
+[data-color='green'] {
+  --swatch: light-dark(#d3f0b8, #33501f);
+}
+[data-color='teal'] {
+  --swatch: light-dark(#b5eee0, #0f5049);
+}
+[data-color='blue'] {
+  --swatch: light-dark(#c6e2ff, #1d4569);
+}
+[data-color='purple'] {
+  --swatch: light-dark(#dfd3ff, #45346f);
+}
+[data-color='pink'] {
+  --swatch: light-dark(#ffd0e6, #662a4b);
 }
 
 *,

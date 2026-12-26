@@ -1,7 +1,8 @@
 <script lang="ts">
   import { flushSync, onMount } from 'svelte';
   import { app } from '../lib/app.svelte';
-  import type { Item, Note } from '../lib/model';
+  import { colors, type Item, type Note } from '../lib/model';
+  import { dragRows } from './drag';
   import Icon from './Icon.svelte';
   import TextField from './TextField.svelte';
   import Tick from './Tick.svelte';
@@ -10,6 +11,7 @@
 
   let dialog: HTMLDialogElement;
   let confirming = $state(false);
+  let choosingColor = $state(false);
   let pressedBackdrop = false;
 
   const items = $derived(app.itemsOf(note.id));
@@ -65,6 +67,18 @@
     else addAfter();
   }
 
+  function gripKey(event: KeyboardEvent & { currentTarget: HTMLElement }, item: Item) {
+    const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const at = open.indexOf(item) + step;
+    if (at < 0 || at >= open.length) return;
+    const grip = event.currentTarget;
+    app.moveItem(item.id, open.filter((i) => i !== item)[at - 1]?.id ?? null);
+    flushSync();
+    grip.focus();
+  }
+
   function deleteForever() {
     app.close();
     void app.remove(note.id);
@@ -72,7 +86,16 @@
 </script>
 
 {#snippet row(item: Item)}
-  <li class={{ checked: item.checked }}>
+  <li class={{ checked: item.checked }} data-id={item.id}>
+    {#if !note.trashed && !item.checked}
+      <button
+        class="grip"
+        data-grip
+        aria-label="Move {item.text || 'empty item'}"
+        title="Drag to move, or use the arrow keys"
+        onkeydown={(e) => gripKey(e, item)}><Icon name="grip" size={20} /></button
+      >
+    {/if}
     <Tick
       checked={item.checked}
       label={item.text}
@@ -99,6 +122,7 @@
 <dialog
   bind:this={dialog}
   aria-label={note.title || 'Note'}
+  data-color={note.color || undefined}
   tabindex="-1"
   oncancel={(e) => {
     e.preventDefault();
@@ -130,6 +154,13 @@
         >
         <button
           class="icon-button"
+          aria-label="Color"
+          title="Color"
+          aria-expanded={choosingColor}
+          onclick={() => (choosingColor = !choosingColor)}><Icon name="palette" /></button
+        >
+        <button
+          class="icon-button"
           aria-label={note.kind === 'list' ? 'Turn into text' : 'Turn into checklist'}
           title={note.kind === 'list' ? 'Turn into text' : 'Turn into checklist'}
           onclick={() => app.convert(note.id)}><Icon name={note.kind === 'list' ? 'text' : 'list'} /></button
@@ -147,6 +178,20 @@
           title="Move to trash"
           onclick={() => app.move(note.id, { trashed: true }, 'Note moved to trash')}><Icon name="trash" /></button
         >
+      {/if}
+      {#if choosingColor && !note.trashed}
+        <div class="colors" role="group" aria-label="Color">
+          {#each ['', ...colors] as color (color)}
+            <button
+              data-color={color || undefined}
+              aria-label={color || 'No color'}
+              title={color || 'No color'}
+              aria-pressed={note.color === color}
+              onclick={() => app.update(note.id, { color })}
+              ><span>{#if note.color === color}<Icon name="check" size={18} />{/if}</span></button
+            >
+          {/each}
+        </div>
       {/if}
     </header>
 
@@ -172,7 +217,7 @@
         />
       {/if}
       {#if note.kind === 'list'}
-        <ul>
+        <ul class={{ sortable: !note.trashed }} {@attach dragRows((id, afterId) => app.moveItem(id, afterId))}>
           {#each open as item (item.id)}{@render row(item)}{/each}
         </ul>
         {#if !note.trashed}
@@ -208,12 +253,38 @@
     top: 0;
     z-index: 1;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     padding: 6px;
     background: var(--card);
   }
   .space {
     flex: 1;
+  }
+  .colors {
+    display: flex;
+    flex-basis: 100%;
+    justify-content: space-between;
+    max-width: 420px;
+    margin-left: auto;
+  }
+  .colors button {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    height: 44px;
+    padding: 0;
+  }
+  .colors span {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    color: var(--ink);
+    background: var(--swatch, var(--plain));
+    border: 1px solid var(--soft);
+    border-radius: 50%;
   }
   .on {
     color: var(--accent);
@@ -238,8 +309,40 @@
     display: flex;
     align-items: flex-start;
   }
-  li > :global(button:first-child) {
+  li > :global([role='checkbox']) {
     min-height: 44px;
+  }
+  .sortable {
+    margin-left: -20px;
+  }
+  .grip {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 44px;
+    margin-right: -4px;
+    padding: 0;
+    color: var(--soft);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .grip :global(path) {
+    stroke-width: 2.6;
+  }
+  /* Set while dragging, see drag.ts. */
+  li:global([data-dragged]) {
+    position: relative;
+    z-index: 1;
+    background: var(--card);
+    border-radius: 8px;
+    box-shadow: 0 4px 16px #08100d33;
+  }
+  li:global([data-dragged]) .grip {
+    cursor: grabbing;
   }
   li > :global(textarea) {
     padding: 10px 0;
